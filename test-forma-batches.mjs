@@ -6,6 +6,7 @@ const worker=createHandler('',initial),env={BUCKET:new Bucket(),SB05_UPLOADER_EM
 const owner={Origin:'https://site.test','oai-authenticated-user-id':'owner','oai-authenticated-user-email':env.SB05_UPLOADER_EMAIL},viewer={Origin:'https://emansour07.github.io'};
 const call=(path,method='GET',headers=viewer)=>worker.fetch(new Request('https://site.test'+path,{method,headers}),env);
 const records=Array.from({length:38},(_,i)=>({id:'uuid-'+i,sequenceId:i+1,name:'Review '+i,status:'OPEN',createdAt:'2026-12-03T06:14:00Z',currentStepDueDate:'2026-12-05T06:14:00Z',currentStepId:'s1'}));
+records[37]={...records[37],status:'CLOSED',currentStepDueDate:null,finishedAt:'2026-12-07T06:14:00Z'};
 const workflow={name:'B8_ARC',steps:[{id:'i',name:'Initiator',type:'INITIATOR'},{id:'s1',name:'Review',type:'REVIEWER',duration:2,dueDateType:'CALENDAR_DAY'}]};
 let reads=0,fail=false;
 const original=globalThis.fetch;
@@ -43,7 +44,8 @@ try{
  }while(response.updating);
  assert(response.ok);assert(attempts>1);
  const published=await (await call('/api/snapshot')).json();assert.equal(published.current.reviews.length,38);assert.equal(published.current.reviews[0].files.length,120);assert.equal(published.revision,1);
- assert(published.current.reviews.every(r=>r.due===Date.parse('2026-12-06T06:14:00Z')),'All batches use the step handover, including progress split over pages');
+ assert(published.current.reviews.filter(r=>r.status==='OPEN').every(r=>r.due===Date.parse('2026-12-06T06:14:00Z')),'All batches use the step handover, including progress split over pages');
+ assert(published.current.reviews.every(r=>r.submitted===Date.parse(records[0].createdAt)),'Both open and closed reviews retrieve latest submission progress');
  const recent=await (await call('/api/forma/refresh','POST')).json();assert(recent.skipped);
  const reset=async()=>{await env.BUCKET.put('sb05/forma/status',JSON.stringify({lastAttemptAt:0,nextAttemptAt:0,error:null}));};
  await reset();assert((await (await call('/api/forma/refresh','POST')).json()).updating);fail=true;

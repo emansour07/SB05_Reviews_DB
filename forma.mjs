@@ -43,17 +43,22 @@ export async function listAPS(path,token,read=getAPS){
  throw Error('Autodesk project exceeds the synchronization limit.');
 }
 function timedStep(r,w){const step=w.steps?.find(s=>s.id===r.currentStepId);return r.status==='OPEN'&&['REVIEWER','APPROVER'].includes(step?.type)&&Number.isInteger(step.duration)&&step.duration>=1&&step.duration<=99?step:null;}
+function needsProgress(r,w){return !!timedStep(r,w)||w.steps.some(s=>s.type==='INITIATOR');}
+export function currentRoundSubmitted(w,progress){
+ if(!Array.isArray(progress))return null;
+ const initiators=new Set(w.steps.filter(s=>s.type==='INITIATOR').map(s=>s.id));
+ return globalThis.DateRules.latest(progress.filter(p=>p.status==='SUBMITTED'&&initiators.has(p.stepId)).map(p=>p.endTime));
+}
 export function reviewDeadline(r,w,progress){
  const D=globalThis.DateRules,sourceDue=epoch(r.currentStepDueDate),step=timedStep(r,w);
- const result={due:sourceDue,sourceDue,stepStarted:null,stepDuration:step?.duration??null,deadlineBasis:'autodesk'};
+ const result={due:sourceDue,sourceDue,submitted:currentRoundSubmitted(w,progress),stepStarted:null,stepDuration:step?.duration??null,deadlineBasis:'autodesk'};
  if(!step||!Array.isArray(progress))return result;
  const index=w.steps.findIndex(s=>s.id===step.id),prior=w.steps[index-1];
  if(!prior)return result;
  // Group reviews contain one progress entry per participant (often without IDs).
  // Only SUBMITTED advances a step; claiming and voiding other participants do not.
  const submitted=progress.filter(p=>p.status==='SUBMITTED').map(p=>({...p,time:D.instant(p.endTime)})).filter(p=>p.time!==null);
- const initiators=new Set(w.steps.filter(s=>s.type==='INITIATOR').map(s=>s.id));
- const roundStart=D.latest(submitted.filter(p=>initiators.has(p.stepId)).map(p=>p.time));
+ const roundStart=result.submitted;
  const start=D.latest(submitted.filter(p=>p.stepId===prior.id&&(roundStart===null||p.time>=roundStart)).map(p=>p.time));
  // A transition during retrieval, or a returned step without a fresh handover,
  // must not be calculated from an earlier pass through that step.
@@ -99,7 +104,7 @@ export async function syncForma(env,readSnapshot,validate,manual=false){
   const before=await readSnapshot(env),token=await accessToken(env),base='/construction/reviews/v1/projects/'+FORMA_PROJECT;
   const raw=await listAPS(base+'/reviews?sort=sequenceId%20asc',token),reviews=[];let voidCount=0;
   const deadline=Date.now()+180000;
-  for(const r of raw){if(Date.now()>deadline)throw Error('Synchronization time limit reached. The previous snapshot is retained.');if(/\bVOID(?:ED)?\b/i.test(r.status)){voidCount++;continue;}const path=base+'/reviews/'+encodeURIComponent(r.id);const w=await getAPS(path+'/workflow',token),files=await listAPS(path+'/versions',token),progress=timedStep(r,w)?await reviewProgress(path,token):null;reviews.push(mapFormaReview(r,w,files,progress));}
+  for(const r of raw){if(Date.now()>deadline)throw Error('Synchronization time limit reached. The previous snapshot is retained.');if(/\bVOID(?:ED)?\b/i.test(r.status)){voidCount++;continue;}const path=base+'/reviews/'+encodeURIComponent(r.id);const w=await getAPS(path+'/workflow',token),files=await listAPS(path+'/versions',token),progress=needsProgress(r,w)?await reviewProgress(path,token):null;reviews.push(mapFormaReview(r,w,files,progress));}
   if(!reviews.length&&before.data.current.reviews.length)throw Error('Autodesk returned no non-void reviews. The previous snapshot is retained for verification.');
   const now=Date.now(),current=validate({schema:1,name:'Autodesk Forma · SB05 Reviews',project:FORMA_PROJECT,source:'forma',reportAt:now,loadedAt:now,reviews,voidCount,uniqueCount:raw.length,warnings:['Forma returns the latest review round. Round number and document comments are not supplied by this connection. Archived reviews are excluded.']});
   const same=JSON.stringify(reviews)===JSON.stringify(before.data.current.reviews),value={revision:before.data.revision+1,current,previous:same?before.data.previous:before.data.current,updatedAt:now};
@@ -130,14 +135,14 @@ async function syncFormaBatched(env,readSnapshot,validate,manual){
   const state=(await readF(env,'status'))?.value||{};
   job=(await readF(env,'job'))?.value;
   // Restart an older deployment's staged job rather than publishing mixed rules.
-  if(job?.timingSchema!==1)job=null;
+  if(job?.timingSchema!==2)job=null;
   // Large projects need more than twenty minute ticks at the free-plan budget.
   if(job?.active&&Date.now()-job.startedAt>3600000)throw Error('The update expired. Retry synchronization.');
   if(!job?.active){
    const next=manual&&!state.error?(state.lastAttemptAt||0)+60000:state.nextAttemptAt||0;
    if(next>Date.now())return {skipped:true,retryAfterMs:next-Date.now()};
    const before=await readSnapshot(env),now=Date.now();
-   job={active:true,timingSchema:1,startedAt:now,baseEtag:before.etag,raw:[],mapped:[],listDone:false,index:0,pending:null,voidCount:0};
+   job={active:true,timingSchema:2,startedAt:now,baseEtag:before.etag,raw:[],mapped:[],listDone:false,index:0,pending:null,voidCount:0};
    await putF(env,'status',{...state,lastAttemptAt:now,nextAttemptAt:now+PERIOD,error:null});
   }
   const token=await accessToken(env),base='/construction/reviews/v1/projects/'+FORMA_PROJECT;
@@ -152,7 +157,7 @@ async function syncFormaBatched(env,readSnapshot,validate,manual){
    if(/\bVOID(?:ED)?\b/i.test(review.status)){job.voidCount++;job.index++;continue;}
    const path=base+'/reviews/'+encodeURIComponent(review.id);
    if(!job.pending){job.pending={workflow:await getAPS(path+'/workflow',token),files:[],progress:[],progressDone:false};reads++;continue;}
-   if(!job.pending.progressDone&&timedStep(review,job.pending.workflow)){
+   if(!job.pending.progressDone&&needsProgress(review,job.pending.workflow)){
     const data=await getAPS(path+'/progress?limit=50&offset='+job.pending.progress.length,token);reads++;
     job.pending.progressDone=appendProgress(job.pending.progress,data);continue;
    }

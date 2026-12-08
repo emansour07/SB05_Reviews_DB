@@ -10,3 +10,21 @@ assert.equal(rows.filter(r=>C.workloadMatches(r,'within|open|3',t)).reduce((n,r)
 assert.equal(C.workloadMatches(rows[0],'size|5–10',t),true);assert.equal(C.workloadMatches(rows[2],'state|Under review',t),false);assert.equal(C.workloadMatches(rows[2],'state|Reviewed',t),true);
 const empty=C.drawingMetrics([],t);assert.equal(empty.total,0);assert.deepEqual(empty.cumulative,[0,0,0]);
 console.log('PASS drawing KPIs: PDF-only counts, void exclusion, size/age boundaries, drawing-weighted totals, unknown dates, fixed completion duration and drill-down filters.');
+// A resubmitted review must not inherit the age of its first submission.
+const cutoff=Date.parse('2026-12-08T09:22:25.530Z');
+const reopened={id:'201',status:'OPEN',created:Date.parse('2026-11-30T13:18:39.502Z'),submitted:Date.parse('2026-12-06T10:46:02.156Z'),files:files(10)};
+const older=[259,261].map(id=>({id:String(id),status:'OPEN',created:Date.parse('2026-12-04T00:17:24.248Z'),submitted:Date.parse('2026-12-04T00:17:24.248Z'),files:files(3)}));
+const all=[reopened,...older],metrics=C.drawingMetrics(all,cutoff,'open');
+assert.equal(metrics.age['>3 working days'],6);
+assert.equal(metrics.age['>1–2 working days'],10);
+assert.equal(C.reviewDays(reopened,cutoff).toFixed(1),'1.9');
+assert.equal(all.filter(r=>C.workloadMatches(r,'age|open|>3 working days',cutoff)).reduce((n,r)=>n+C.drawingCount(r),0),6,'Drill-down agrees with chart');
+const approving={...reopened,step:'Approver',stepStarted:cutoff-3600000};
+assert.equal(C.reviewDays(approving,cutoff),C.reviewDays(reopened,cutoff),'The Reviewer-to-Approver handover does not reset package age');
+const completed={...reopened,status:'CLOSED',finished:Date.parse('2026-12-07T10:46:02.156Z')};
+assert.equal(C.reviewDays(completed,cutoff),1);
+assert.equal(C.stats([completed],cutoff).cycle,1,'Average completion duration also uses latest submission');
+assert.equal(C.reviewDays({...reopened,submitted:null},cutoff),null,'Unavailable current-round timing must not reuse original creation');
+assert.equal(C.submissionDate({created:123}),123,'Legacy uploaded logs retain their submission field');
+assert.equal(C.submissionDate(reopened),reopened.submitted);
+console.log('PASS latest-submission ages: 16-to-6 regression, step transition, chart/register agreement, completed cycles and missing-date handling.');

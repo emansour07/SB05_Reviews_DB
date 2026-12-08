@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {reviewDeadline,appendProgress,mapFormaReview} from './forma.mjs';
+import {reviewDeadline,appendProgress,mapFormaReview,currentRoundSubmitted} from './forma.mjs';
 import D from './date-rules.js';
 import C from './core.js';
 const t=Date.parse;
@@ -9,6 +9,7 @@ const p=[{stepId:'i',status:'SUBMITTED',endTime:review.createdAt},{stepId:'r',st
 let result=reviewDeadline(review,w,p);
 assert.equal(result.due,t('2026-12-06T09:14:00+03:00'));
 assert.equal(result.stepStarted,t(review.createdAt));
+assert.equal(result.submitted,t(review.createdAt));
 assert.equal(result.stepDuration,2);
 assert.equal(result.sourceDue,t(review.currentStepDueDate));
 assert.equal(D.workingDays(result.stepStarted,result.due),2);
@@ -31,6 +32,8 @@ assert.equal(D.workingDays(result.stepStarted,result.due),1);
 // Group completion is the latest submitted response, regardless of response order.
 assert.equal(reviewDeadline(approver,w,[submitted,...p,{...submitted,endTime:'2026-12-03T17:00:00+03:00'}]).stepStarted,t('2026-12-03T17:00:00+03:00'));
 const secondRound={stepId:'i',status:'SUBMITTED',endTime:'2026-12-07T10:00:00+03:00'};
+assert.equal(currentRoundSubmitted(w,[secondRound,...p,submitted]),t(secondRound.endTime),'Submission uses latest initiation, not the order of records');
+assert.equal(reviewDeadline({...review,status:'CLOSED',currentStepDueDate:null},w,[...p,secondRound]).submitted,t(secondRound.endTime),'Closed reviews retain latest-round submission');
 assert.equal(reviewDeadline(review,w,[...p,submitted,secondRound]).due,t('2026-12-09T10:00:00+03:00'),'A new round starts from its latest initiation');
 assert.equal(reviewDeadline(approver,w,[...p,submitted,secondRound]).stepStarted,null,'Previous round handovers cannot start a later round');
 assert.equal(reviewDeadline(review,w,[...p,submitted]).stepStarted,null,'A step that advanced during retrieval must not reuse an old handover');
