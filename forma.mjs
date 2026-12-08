@@ -131,7 +131,8 @@ async function syncFormaBatched(env,readSnapshot,validate,manual){
   job=(await readF(env,'job'))?.value;
   // Restart an older deployment's staged job rather than publishing mixed rules.
   if(job?.timingSchema!==1)job=null;
-  if(job?.active&&Date.now()-job.startedAt>1200000)throw Error('The update expired. Retry synchronization.');
+  // Large projects need more than twenty minute ticks at the free-plan budget.
+  if(job?.active&&Date.now()-job.startedAt>3600000)throw Error('The update expired. Retry synchronization.');
   if(!job?.active){
    const next=manual&&!state.error?(state.lastAttemptAt||0)+60000:state.nextAttemptAt||0;
    if(next>Date.now())return {skipped:true,retryAfterMs:next-Date.now()};

@@ -35,6 +35,10 @@ try{
   reads=0;const r=await call('/api/forma/refresh','POST');assert.equal(r.status,200);response=await r.json();attempts++;
   assert(reads<=20,'A batch exceeded the free-plan provider read budget');
   if(response.updating)assert.equal((await (await call('/api/snapshot')).json()).revision,0,'Partial results must not be published');
+  if(attempts===1&&response.updating){const job=await (await env.BUCKET.get('sb05/forma/job')).json();job.startedAt=Date.now()-25*60000;await env.BUCKET.put('sb05/forma/job',JSON.stringify(job));}
+  // Restore the fixture clock after verifying a 25-minute-old job can continue,
+  // so the independent cooldown assertion below still represents a recent job.
+  if(attempts===2&&response.updating){const job=await (await env.BUCKET.get('sb05/forma/job')).json();job.startedAt=Date.now();await env.BUCKET.put('sb05/forma/job',JSON.stringify(job));}
   assert(attempts<10);
  }while(response.updating);
  assert(response.ok);assert(attempts>1);
