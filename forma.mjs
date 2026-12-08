@@ -44,14 +44,15 @@ export async function listAPS(path,token,read=getAPS){
 }
 function timedStep(r,w){const step=w.steps?.find(s=>s.id===r.currentStepId);return r.status==='OPEN'&&['REVIEWER','APPROVER'].includes(step?.type)&&Number.isInteger(step.duration)&&step.duration>=1&&step.duration<=99?step:null;}
 function needsProgress(r,w){return !!timedStep(r,w)||w.steps.some(s=>s.type==='INITIATOR');}
-export function currentRoundSubmitted(w,progress){
- if(!Array.isArray(progress))return null;
+export function roundSubmissions(w,progress){
+ if(!Array.isArray(progress))return [];
  const initiators=new Set(w.steps.filter(s=>s.type==='INITIATOR').map(s=>s.id));
- return globalThis.DateRules.latest(progress.filter(p=>p.status==='SUBMITTED'&&initiators.has(p.stepId)).map(p=>p.endTime));
+ return [...new Set(progress.filter(p=>p.status==='SUBMITTED'&&initiators.has(p.stepId)).map(p=>globalThis.DateRules.instant(p.endTime)).filter(t=>t!==null))].sort((a,b)=>a-b);
 }
+export function currentRoundSubmitted(w,progress){return roundSubmissions(w,progress).at(-1)??null;}
 export function reviewDeadline(r,w,progress){
  const D=globalThis.DateRules,sourceDue=epoch(r.currentStepDueDate),step=timedStep(r,w);
- const result={due:sourceDue,sourceDue,submitted:currentRoundSubmitted(w,progress),stepStarted:null,stepDuration:step?.duration??null,deadlineBasis:'autodesk'};
+ const result={due:sourceDue,sourceDue,submitted:currentRoundSubmitted(w,progress),roundSubmissions:roundSubmissions(w,progress),stepStarted:null,stepDuration:step?.duration??null,deadlineBasis:'autodesk'};
  if(!step||!Array.isArray(progress))return result;
  const index=w.steps.findIndex(s=>s.id===step.id),prior=w.steps[index-1];
  if(!prior)return result;
@@ -135,7 +136,7 @@ async function syncFormaBatched(env,readSnapshot,validate,manual){
   const state=(await readF(env,'status'))?.value||{};
   job=(await readF(env,'job'))?.value;
   // Restart an older deployment's staged job rather than publishing mixed rules.
-  if(job?.timingSchema!==2)job=null;
+  if(job?.timingSchema!==3)job=null;
   // Large projects need more than twenty minute ticks at the free-plan budget.
   if(job?.active&&Date.now()-job.startedAt>3600000)throw Error('The update expired. Retry synchronization.');
   if(job?.active&&job.retryAt>Date.now())return {updating:true,retryAfterMs:job.retryAt-Date.now()};
@@ -143,7 +144,7 @@ async function syncFormaBatched(env,readSnapshot,validate,manual){
    const next=manual&&!state.error?(state.lastAttemptAt||0)+60000:state.nextAttemptAt||0;
    if(next>Date.now())return {skipped:true,retryAfterMs:next-Date.now()};
    const before=await readSnapshot(env),now=Date.now();
-   job={active:true,timingSchema:2,startedAt:now,baseEtag:before.etag,raw:[],mapped:[],listDone:false,index:0,pending:null,voidCount:0};
+   job={active:true,timingSchema:3,startedAt:now,baseEtag:before.etag,raw:[],mapped:[],listDone:false,index:0,pending:null,voidCount:0};
    await putF(env,'status',{...state,lastAttemptAt:now,nextAttemptAt:now+PERIOD,error:null});
   }
   const token=await accessToken(env),base='/construction/reviews/v1/projects/'+FORMA_PROJECT;
