@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {parseHistoryCSV,historyTime,buildRoundHistory,applyReviewRoundHistory,syncRoundHistorySource,ROUND_HISTORY_KEY,requestRoundExtraction,ROUND_REQUEST_KEY} from './round-history.mjs';
+import {parseHistoryCSV,historyTime,buildRoundHistory,applyReviewRoundHistory,syncRoundHistorySource,ROUND_HISTORY_KEY,requestRoundExtraction,ROUND_REQUEST_KEY,historyJobInProject} from './round-history.mjs';
 const projectId='project',accountId='account',t=Date.parse;
 assert.equal(historyTime('2026-12-06 10:46:02.156'),t('2026-12-06T10:46:02.156Z'));
 assert.equal(historyTime(''),null);assert.throws(()=>historyTime('6 Dec 2026'),/timestamp/);
@@ -39,3 +39,16 @@ const failure=await requestRoundExtraction(demandEnv,async()=>{throw Object.assi
 await requestRoundExtraction(demandEnv,create,{projectId,canCreate:true,now:nextTime+1});assert.equal(created,1,'Failed or uncertain requests retain cooldown');
 const concurrent={BUCKET:new Bucket()};let raced=0;await Promise.all(Array.from({length:5},()=>requestRoundExtraction(concurrent,async()=>{raced++;return {id:'one'};},{projectId,canCreate:true,now:1000})));assert.equal(raced,1,'Atomic reservation prevents simultaneous duplicate jobs');
 console.log('PASS on-demand extraction permissions, Reviews-only payload, no emails, shared cooldown, concurrent requests and failure retention.');
+
+assert.equal(historyJobInProject({projectIdList:'["project"]'},projectId),true);
+assert.equal(historyJobInProject({projectIdList:['project']},projectId),true);
+assert.equal(historyJobInProject({projectIdList:'broken'},projectId),false);
+assert.equal(historyJobInProject({projectIdList:'["another"]'},projectId),false);
+const stringEnv={BUCKET:new Bucket()};globalThis.fetch=async url=>new Response(url.pathname.endsWith('reviews_reviews.csv')?reviews:notes);
+try{
+ await stringEnv.BUCKET.put(ROUND_REQUEST_KEY,JSON.stringify({state:'pending',requestId:'manual',requestedAt:meta.extractedAt-1000}));
+ await syncRoundHistorySource(stringEnv,async path=>path.includes('/jobs?')?{results:[{id:'job',requestId:'manual',projectId:null,projectIdList:JSON.stringify([projectId]),status:'complete',completionStatus:'success',startedAt:'2026-12-08T13:00:00Z'}]}:read(path),{projectId,accountId});
+ assert.equal((await(await stringEnv.BUCKET.get(ROUND_HISTORY_KEY)).json()).jobId,'job');
+ assert.equal((await(await stringEnv.BUCKET.get(ROUND_REQUEST_KEY)).json()).state,'complete');
+}finally{globalThis.fetch=nativeFetch;}
+console.log('PASS serialized project lists and completed on-demand extraction import.');

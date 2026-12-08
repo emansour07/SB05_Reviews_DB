@@ -1,6 +1,12 @@
 // Data Connector supplies explicit round numbers; Reviews progress supplies submission events.
 export const ROUND_HISTORY_KEY='sb05/forma/round-history-v1';
 export const ROUND_REQUEST_KEY='sb05/forma/round-history-request';
+export function historyJobInProject(job,projectId){
+ if(job.projectId===projectId)return true;
+ let ids=job.projectIdList;
+ if(typeof ids==='string'){try{ids=JSON.parse(ids);}catch{return false;}}
+ return Array.isArray(ids)&&ids.includes(projectId);
+}
 export async function requestRoundExtraction(env,create,{projectId,canCreate,now=Date.now()}){
  if(!canCreate)return {state:'reconnect-required'};
  const object=await env.BUCKET.get(ROUND_REQUEST_KEY),old=object?await object.json():{};
@@ -89,15 +95,19 @@ export async function enrichRoundReviews(env,reviews,reportAt,save=false){
 }
 export async function syncRoundHistorySource(env,read,{accountId,projectId}){
  const statusKey='sb05/forma/round-history-status',oldObject=await env.BUCKET.get(statusKey),old=oldObject?await oldObject.json():{};
- if(old.nextCheckAt>Date.now())return;
- const status={...old,checkedAt:Date.now(),nextCheckAt:Date.now()+300000};
+ const requestObject=await env.BUCKET.get(ROUND_REQUEST_KEY),request=requestObject?await requestObject.json():null;
+ const pending=request?.state==='pending',interval=pending?60000:300000;
+ if(old.nextCheckAt>Date.now()&&(!pending||(old.checkedAt||0)+interval>Date.now()))return;
+ const status={...old,checkedAt:Date.now(),nextCheckAt:Date.now()+interval};
  // Reserve this poll before I/O so simultaneous minute ticks cannot duplicate it.
  if(!await env.BUCKET.put(statusKey,JSON.stringify(status),oldObject?{onlyIf:{etagMatches:oldObject.etag}}:{onlyIf:new Headers({'If-None-Match':'*'})}))return;
  try{
   const base='/data-connector/v1/accounts/'+accountId;
   const jobs=await read(base+'/jobs?sort=desc&limit=20&offset=0&projectId='+projectId);
   if(!Array.isArray(jobs.results))throw Error('Invalid Data Connector job list.');
-  const job=jobs.results.find(j=>j.status==='complete'&&j.completionStatus==='success'&&(j.projectId===projectId||Array.isArray(j.projectIdList)&&j.projectIdList.includes(projectId)));
+  const requestedJob=pending?jobs.results.find(j=>j.requestId===request.requestId&&historyJobInProject(j,projectId)):null;
+  if(requestedJob)await env.BUCKET.put(ROUND_REQUEST_KEY,JSON.stringify({...request,jobStatus:requestedJob.status,state:requestedJob.status==='complete'&&requestedJob.completionStatus!=='success'?'error':'pending'}),{onlyIf:{etagMatches:requestObject.etag}});
+  const job=jobs.results.find(j=>j.status==='complete'&&j.completionStatus==='success'&&historyJobInProject(j,projectId));
   if(!job){status.state='awaiting-extract';status.error=null;return;}
   const cached=await env.BUCKET.get(ROUND_HISTORY_KEY),previous=cached?await cached.json():{};
   if(previous.jobId===job.id){status.state='connected';status.error=null;return;}
