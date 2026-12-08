@@ -200,8 +200,9 @@ export async function formaRoutes(request,env,owner,readSnapshot,validate){
  if(!path.startsWith('/api/forma/'))return null;
  if(path==='/api/forma/status'&&request.method==='GET'){
   const state=env.BUCKET?(await readF(env,'status'))?.value||{}:{};
+  const job=env.BUCKET?(await readF(env,'job'))?.value:null;
   const tokens=env.BUCKET?!!await readF(env,'tokens'):false;
-  return fj({configured:configured(env),connected:tokens,projectId:FORMA_PROJECT,lastSuccessAt:state.lastSuccessAt||null,lastAttemptAt:state.lastAttemptAt||null,error:state.error||null,intervalMinutes:5,...(owner?{callbackUrl:u.origin+'/api/forma/callback',schedulerConfigured:!!env.SB05_SYNC_SECRET}: {})});
+  return fj({configured:configured(env),connected:tokens,projectId:FORMA_PROJECT,lastSuccessAt:state.lastSuccessAt||null,lastAttemptAt:state.lastAttemptAt||null,error:state.error||null,intervalMinutes:5,syncProgress:job?.active?{processed:job.index,total:job.listDone?job.raw.length:null,startedAt:job.startedAt,retryAt:job.retryAt||null}:null,...(owner?{callbackUrl:u.origin+'/api/forma/callback',schedulerConfigured:!!env.SB05_SYNC_SECRET}: {})});
  }
  if(path==='/api/forma/refresh'&&request.method==='POST'){
   if(![u.origin,'https://emansour07.github.io'].includes(request.headers.get('Origin')))return fj({error:'Refresh is unavailable from this page.'},403);
