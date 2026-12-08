@@ -35,3 +35,11 @@ Run `node build.cjs --pages`, `node test-forma.mjs`, `node test-cloudflare.mjs`,
 Tests cover owner authorization, forged identity headers, cookie tampering/expiry, atomic storage, OAuth replay, encrypted tokens, viewer refresh cooldowns and locks, failed-update retention, pagination, and CORS. Complete a real SB05 sync before switching the frontend to Cloudflare.
 
 The connector reads active/non-archived reviews and latest-round document versions. Round numbers and document comments are unavailable from the selected endpoints and omitted from the Forma viewer. Technical notices and connection controls are hidden from regular viewers.
+
+## Review deadlines
+
+Open Reviewer and Approver steps use their own configured duration from the review's workflow snapshot. The previous step's latest submitted progress record supplies the handover time; claimed and voided participant entries do not start a new allowance. Progress is paginated within the existing 20-read batch budget. Jobs from before this timing change restart before publication.
+
+Deadlines and elapsed durations use Saturday–Thursday in Saudi time (UTC+03), excluding Friday only. A handover on Friday starts accruing time at Saturday 00:00. Later explicit calendar-date extensions are preserved, with Friday extensions moved to Saturday at the same time. Source deadlines remain stored separately for audit. Missing source deadlines can be calculated when the handover and duration are available; if timing cannot be established safely, retain the source deadline or leave it unset. Current-round transitions are not inferred from the original review creation date.
+
+The register, timing badges, details and CSV all use the same effective deadline. Details and CSV include the current step's start and working-day allowance. Run `node test-date-rules.cjs` and `node test-review-deadlines.mjs` as well as the existing integration tests. This changes dashboard calculations, not Autodesk workflow settings or notifications.

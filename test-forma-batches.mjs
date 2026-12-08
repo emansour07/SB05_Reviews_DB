@@ -5,8 +5,8 @@ const initial={schema:1,name:'Initial',reportAt:Date.now(),reviews:[],warnings:[
 const worker=createHandler('',initial),env={BUCKET:new Bucket(),SB05_UPLOADER_EMAIL:'owner@test.example',APS_CLIENT_ID:'fixture',APS_CLIENT_SECRET:'fixture',APS_CALLBACK_URL:'https://site.test/api/forma/callback',APS_TOKEN_KEY:btoa('a'.repeat(32)),FORMA_BATCHED:'true'};
 const owner={Origin:'https://site.test','oai-authenticated-user-id':'owner','oai-authenticated-user-email':env.SB05_UPLOADER_EMAIL},viewer={Origin:'https://emansour07.github.io'};
 const call=(path,method='GET',headers=viewer)=>worker.fetch(new Request('https://site.test'+path,{method,headers}),env);
-const records=Array.from({length:38},(_,i)=>({id:'uuid-'+i,sequenceId:i+1,name:'Review '+i,status:'OPEN',createdAt:'2026-11-01T12:00:00Z',currentStepId:'s1'}));
-const workflow={name:'B8_ARC',steps:[{id:'s1',name:'Review'}]};
+const records=Array.from({length:38},(_,i)=>({id:'uuid-'+i,sequenceId:i+1,name:'Review '+i,status:'OPEN',createdAt:'2026-12-03T06:14:00Z',currentStepDueDate:'2026-12-05T06:14:00Z',currentStepId:'s1'}));
+const workflow={name:'B8_ARC',steps:[{id:'i',name:'Initiator',type:'INITIATOR'},{id:'s1',name:'Review',type:'REVIEWER',duration:2,dueDateType:'CALENDAR_DAY'}]};
 let reads=0,fail=false;
 const original=globalThis.fetch;
 globalThis.fetch=async(url,options)=>{
@@ -15,6 +15,11 @@ globalThis.fetch=async(url,options)=>{
  reads++;if(fail)return new Response('Denied',{status:403});
  if(url.includes('/reviews?'))return Response.json({results:records,pagination:{totalResults:38}});
  if(url.endsWith('/workflow'))return Response.json(workflow);
+ if(url.includes('/progress?')){
+  const count=url.includes('/uuid-0/')?75:2,offset=Number(new URL(url).searchParams.get('offset'));
+  const progress=Array.from({length:count},(_,i)=>i===count-1?{stepId:'i',status:'SUBMITTED',endTime:records[0].createdAt}:{stepId:'s1',status:'UNCLAIMED',endTime:null});
+  return Response.json({results:progress.slice(offset,offset+50),pagination:{totalResults:count}});
+ }
  if(url.includes('/versions?')){
   const count=url.includes('/uuid-0/')?120:1,offset=Number(new URL(url).searchParams.get('offset'));
   const files=Array.from({length:Math.max(0,Math.min(50,count-offset))},(_,i)=>({urn:'urn:file-'+(offset+i)+'?version=1',name:'Drawing '+(offset+i),approveStatus:{label:'Approved'}}));
@@ -34,6 +39,7 @@ try{
  }while(response.updating);
  assert(response.ok);assert(attempts>1);
  const published=await (await call('/api/snapshot')).json();assert.equal(published.current.reviews.length,38);assert.equal(published.current.reviews[0].files.length,120);assert.equal(published.revision,1);
+ assert(published.current.reviews.every(r=>r.due===Date.parse('2026-12-06T06:14:00Z')),'All batches use the step handover, including progress split over pages');
  const recent=await (await call('/api/forma/refresh','POST')).json();assert(recent.skipped);
  const reset=async()=>{await env.BUCKET.put('sb05/forma/status',JSON.stringify({lastAttemptAt:0,nextAttemptAt:0,error:null}));};
  await reset();assert((await (await call('/api/forma/refresh','POST')).json()).updating);fail=true;
