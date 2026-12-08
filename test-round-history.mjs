@@ -47,7 +47,7 @@ assert.equal(historyJobInProject({projectIdList:'["another"]'},projectId),false)
 const stringEnv={BUCKET:new Bucket()};globalThis.fetch=async url=>new Response(url.pathname.endsWith('reviews_reviews.csv')?reviews:notes);
 try{
  await stringEnv.BUCKET.put(ROUND_REQUEST_KEY,JSON.stringify({state:'pending',requestId:'manual',requestedAt:meta.extractedAt-1000}));
- await syncRoundHistorySource(stringEnv,async path=>path.includes('/jobs?')?{results:[{id:'job',requestId:'manual',projectId:null,projectIdList:JSON.stringify([projectId]),status:'complete',completionStatus:'success',startedAt:'2026-12-08T13:00:00Z'}]}:read(path),{projectId,accountId});
+ await syncRoundHistorySource(stringEnv,async path=>path.includes('/requests/manual/jobs?')?{results:[{id:'job',requestId:'manual',projectId:null,projectIdList:JSON.stringify([projectId]),status:'complete',completionStatus:'success',startedAt:'2026-12-08T13:00:00Z'}]}:path.includes('/jobs?')?{results:[]}:read(path),{projectId,accountId});
  assert.equal((await(await stringEnv.BUCKET.get(ROUND_HISTORY_KEY)).json()).jobId,'job');
  assert.equal((await(await stringEnv.BUCKET.get(ROUND_REQUEST_KEY)).json()).state,'complete');
 }finally{globalThis.fetch=nativeFetch;}

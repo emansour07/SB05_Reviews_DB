@@ -105,9 +105,12 @@ export async function syncRoundHistorySource(env,read,{accountId,projectId}){
   const base='/data-connector/v1/accounts/'+accountId;
   const jobs=await read(base+'/jobs?sort=desc&limit=20&offset=0&projectId='+projectId);
   if(!Array.isArray(jobs.results))throw Error('Invalid Data Connector job list.');
-  const requestedJob=pending?jobs.results.find(j=>j.requestId===request.requestId&&historyJobInProject(j,projectId)):null;
+  // Follow the exact request, including jobs absent from the legacy project filter.
+  const requestedJobs=pending?await read(base+'/requests/'+encodeURIComponent(request.requestId)+'/jobs?sort=desc&limit=20&offset=0'):null;
+  if(pending&&!Array.isArray(requestedJobs.results))throw Error('Invalid extraction request job list.');
+  const requestedJob=requestedJobs?.results.find(j=>j.requestId===request.requestId);
   if(requestedJob)await env.BUCKET.put(ROUND_REQUEST_KEY,JSON.stringify({...request,jobStatus:requestedJob.status,state:requestedJob.status==='complete'&&requestedJob.completionStatus!=='success'?'error':'pending'}),{onlyIf:{etagMatches:requestObject.etag}});
-  const job=jobs.results.find(j=>j.status==='complete'&&j.completionStatus==='success'&&historyJobInProject(j,projectId));
+  const job=requestedJob?.status==='complete'&&requestedJob.completionStatus==='success'?requestedJob:jobs.results.find(j=>j.status==='complete'&&j.completionStatus==='success'&&historyJobInProject(j,projectId));
   if(!job){status.state='awaiting-extract';status.error=null;return;}
   const cached=await env.BUCKET.get(ROUND_HISTORY_KEY),previous=cached?await cached.json():{};
   if(previous.jobId===job.id){status.state='connected';status.error=null;return;}
