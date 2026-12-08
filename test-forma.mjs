@@ -24,7 +24,7 @@ assert.equal((await call('/api/forma/connect','POST',{})).status,403);
 assert.equal((await call('/api/forma/connect','POST',{...headers,Origin:'https://evil.test'})).status,403);
 assert.equal((await call('/api/forma/sync','POST',{})).status,403);
 const publicState=await (await call('/api/forma/status','GET',{})).json();assert.equal(publicState.connected,false);assert.equal(JSON.stringify(publicState).includes('fixture-secret'),false);assert.equal(publicState.callbackUrl,undefined);
-const start=await (await call('/api/forma/connect','POST')).json(),oauth=new URL(start.url),state=oauth.searchParams.get('state');assert.equal(oauth.searchParams.get('scope'),'data:read');
+const start=await (await call('/api/forma/connect','POST')).json(),oauth=new URL(start.url),state=oauth.searchParams.get('state');assert.equal(oauth.searchParams.get('scope'),'data:read data:create');
 assert.equal((await call('/api/forma/callback?state=bad&code=x')).status,400);
 const originalFetch=globalThis.fetch;let tokenCalls=0;
 globalThis.fetch=async(url,options)=>{

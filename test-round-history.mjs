@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {parseHistoryCSV,historyTime,buildRoundHistory,applyReviewRoundHistory,syncRoundHistorySource,ROUND_HISTORY_KEY} from './round-history.mjs';
+import {parseHistoryCSV,historyTime,buildRoundHistory,applyReviewRoundHistory,syncRoundHistorySource,ROUND_HISTORY_KEY,requestRoundExtraction,ROUND_REQUEST_KEY} from './round-history.mjs';
 const projectId='project',accountId='account',t=Date.parse;
 assert.equal(historyTime('2026-12-06 10:46:02.156'),t('2026-12-06T10:46:02.156Z'));
 assert.equal(historyTime(''),null);assert.throws(()=>historyTime('6 Dec 2026'),/timestamp/);
@@ -28,3 +28,14 @@ try{
  await syncRoundHistorySource(env,async()=>{throw Error('Provider unavailable');},{projectId,accountId});assert.equal(env.BUCKET.map.get(ROUND_HISTORY_KEY).body,before,'Failure preserves verified history');
 }finally{globalThis.fetch=nativeFetch;}
 console.log('PASS CSV parsing, UTC dates, numbered-event joins, stale/conflicting history, project isolation, source download and failure retention.');
+
+const demandEnv={BUCKET:new Bucket()};let created=0;
+const create=async body=>{created++;assert.deepEqual(body.serviceGroups,['reviews']);assert.deepEqual(body.projectIdList,[projectId]);assert.equal(body.scheduleInterval,'ONE_TIME');assert.equal(body.sendEmail,false);assert.equal(body.effectiveTo,undefined);return {id:'request'};};
+assert.equal((await requestRoundExtraction(demandEnv,create,{projectId,canCreate:false,now:1000})).state,'reconnect-required');assert.equal(created,0);
+const firstRequest=await requestRoundExtraction(demandEnv,create,{projectId,canCreate:true,now:1000});assert.equal(firstRequest.state,'pending');
+await Promise.all(Array.from({length:5},()=>requestRoundExtraction(demandEnv,create,{projectId,canCreate:true,now:2000})));assert.equal(created,1,'All viewers reuse an existing extraction');
+const nextTime=firstRequest.nextRequestAt+1;
+const failure=await requestRoundExtraction(demandEnv,async()=>{throw Object.assign(Error('Forbidden'),{status:403});},{projectId,canCreate:true,now:nextTime});assert.equal(failure.state,'reconnect-required');
+await requestRoundExtraction(demandEnv,create,{projectId,canCreate:true,now:nextTime+1});assert.equal(created,1,'Failed or uncertain requests retain cooldown');
+const concurrent={BUCKET:new Bucket()};let raced=0;await Promise.all(Array.from({length:5},()=>requestRoundExtraction(concurrent,async()=>{raced++;return {id:'one'};},{projectId,canCreate:true,now:1000})));assert.equal(raced,1,'Atomic reservation prevents simultaneous duplicate jobs');
+console.log('PASS on-demand extraction permissions, Reviews-only payload, no emails, shared cooldown, concurrent requests and failure retention.');

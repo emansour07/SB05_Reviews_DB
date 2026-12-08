@@ -26,3 +26,7 @@ Source extraction job: 98759316-6aab-476c-8cbf-6e81e6bcb454. Source CSV and sche
 - https://aps.autodesk.com/en/docs/bim360/v1/reference/http/data-connector-jobs-GET/
 - https://aps.autodesk.com/en/docs/bim360/v1/reference/http/data-connector-jobs-jobId-data-listing-GET/
 - https://help.autodesk.com/cloudhelp/ENU/Docs-Insight/files/Data_Connector.html
+
+## On-demand Refresh
+
+Refresh requests one Reviews-only, one-time extraction with sendEmail=false after the owner reconnects Autodesk with data:read data:create. Existing read-only tokens continue reading reviews/history but cannot create extractions. All viewers share an atomic reservation and 65-minute cooldown (at most 23 manual requests in 24 hours, reserving capacity for the daily extraction; other applications may still consume the account quota). Repeated polling within one Refresh never requests another job. Background polling imports the completed extraction and open pages update automatically. Autodesk extraction is asynchronous; Refresh does not promise immediate completion. Failed or uncertain creation attempts retain the cooldown to prevent duplicate jobs.

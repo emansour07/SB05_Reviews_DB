@@ -1,6 +1,6 @@
 // Autodesk Reviews integration. All provider calls and credentials remain server-side.
 import './date-rules.js';
-import {enrichRoundReviews,syncRoundHistorySource} from './round-history.mjs';
+import {enrichRoundReviews,syncRoundHistorySource,requestRoundExtraction} from './round-history.mjs';
 export const FORMA_PROJECT='3a53d588-cf1e-451a-8083-4febcfb07486';
 const FROOT='sb05/forma/', API='https://developer.api.autodesk.com', PERIOD=300000;
 const fj=(v,status=200,headers={})=>new Response(JSON.stringify(v),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store',...headers}});
@@ -205,12 +205,13 @@ export async function formaRoutes(request,env,owner,readSnapshot,validate){
   const lock=env.BUCKET?(await readF(env,'lease'))?.value:null;
   const tokens=env.BUCKET?!!await readF(env,'tokens'):false;
   const roundHistory=(await readF(env,'round-history-status'))?.value||null;
-  return fj({configured:configured(env),connected:tokens,roundHistory:roundHistory?{state:roundHistory.state,extractedAt:roundHistory.extractedAt||null,lastSuccessAt:roundHistory.lastSuccessAt||null,error:roundHistory.error||null}:null,projectId:FORMA_PROJECT,lastSuccessAt:state.lastSuccessAt||null,lastAttemptAt:state.lastAttemptAt||null,error:state.error||null,intervalMinutes:5,syncProgress:job?.active?{processed:job.index,total:job.listDone?job.raw.length:null,startedAt:job.startedAt,retryAt:job.retryAt||null,lockUntil:lock?.until||null,currentReview:job.raw[job.index]?.sequenceId||null,filesRead:job.pending?.files.length||0,progressRead:job.pending?.progress.length||0}:null,...(owner?{callbackUrl:u.origin+'/api/forma/callback',schedulerConfigured:!!env.SB05_SYNC_SECRET}: {})});
+  const roundRequest=(await readF(env,'round-history-request'))?.value||null,roundAccess=!!(await readF(env,'round-history-access'))?.value?.canCreate;
+  return fj({configured:configured(env),connected:tokens,roundRequest:roundAccess?roundRequest:{state:'reconnect-required'},roundHistory:roundHistory?{state:roundHistory.state,extractedAt:roundHistory.extractedAt||null,lastSuccessAt:roundHistory.lastSuccessAt||null,error:roundHistory.error||null}:null,projectId:FORMA_PROJECT,lastSuccessAt:state.lastSuccessAt||null,lastAttemptAt:state.lastAttemptAt||null,error:state.error||null,intervalMinutes:5,syncProgress:job?.active?{processed:job.index,total:job.listDone?job.raw.length:null,startedAt:job.startedAt,retryAt:job.retryAt||null,lockUntil:lock?.until||null,currentReview:job.raw[job.index]?.sequenceId||null,filesRead:job.pending?.files.length||0,progressRead:job.pending?.progress.length||0}:null,...(owner?{callbackUrl:u.origin+'/api/forma/callback',schedulerConfigured:!!env.SB05_SYNC_SECRET}: {})});
  }
  if(path==='/api/forma/refresh'&&request.method==='POST'){
   if(![u.origin,'https://emansour07.github.io'].includes(request.headers.get('Origin')))return fj({error:'Refresh is unavailable from this page.'},403);
   if(!configured(env)||!env.BUCKET||!await readF(env,'tokens'))return fj({skipped:true,available:false});
-  try{const result=await syncForma(env,readSnapshot,validate,true);return fj({ok:!!result.ok,skipped:!!result.skipped,updating:!!result.updating,lastSuccessAt:result.lastSuccessAt||null,retryAfterMs:result.retryAfterMs||0});}
+  try{let roundRequest=null;if(u.searchParams.get('history')==='1')roundRequest=await requestRoundRefresh(env);const result=await syncForma(env,readSnapshot,validate,true);return fj({roundRequest,ok:!!result.ok,skipped:!!result.skipped,updating:!!result.updating,lastSuccessAt:result.lastSuccessAt||null,retryAfterMs:result.retryAfterMs||0});}
   catch{return fj({error:'Unable to update right now. Your last saved reviews are still available.'},503);}
  }
  if(path==='/api/forma/sync'&&request.method==='POST'){
@@ -224,8 +225,8 @@ export async function formaRoutes(request,env,owner,readSnapshot,validate){
  if(path==='/api/forma/connect'&&request.method==='POST'){
   if(request.headers.get('Origin')!==u.origin)return fj({error:'Invalid request origin.'},403);
   const state=crypto.randomUUID()+crypto.randomUUID(),key='oauth/'+await hash(state);
-  await putF(env,key,{owner:request.headers.get('oai-authenticated-user-id'),expires:Date.now()+600000,used:false});
-  const params=new URLSearchParams({response_type:'code',client_id:env.APS_CLIENT_ID,redirect_uri:env.APS_CALLBACK_URL,scope:'data:read',state});
+  await putF(env,key,{owner:request.headers.get('oai-authenticated-user-id'),expires:Date.now()+600000,used:false,roundCreate:true});
+  const params=new URLSearchParams({response_type:'code',client_id:env.APS_CLIENT_ID,redirect_uri:env.APS_CALLBACK_URL,scope:'data:read data:create',state});
   return fj({url:API+'/authentication/v2/authorize?'+params});
  }
  if(path==='/api/forma/callback'&&request.method==='GET'){
@@ -235,10 +236,18 @@ export async function formaRoutes(request,env,owner,readSnapshot,validate){
   if(!await putF(env,key,{...stored.value,used:true},stored.etag))return fj({error:'Autodesk sign-in was already processed.'},400);
   if(u.searchParams.has('error'))return new Response(null,{status:303,headers:{Location:'/?forma=cancelled','Cache-Control':'no-store'}});
   const l=await lease(env);if(!l)return fj({error:'A synchronization is running. Retry connecting shortly.'},409);
-  try{const code=u.searchParams.get('code');if(!code||code.length>4096)return fj({error:'Invalid Autodesk authorization code.'},400);const token=await tokenRequest(env,{grant_type:'authorization_code',code,redirect_uri:env.APS_CALLBACK_URL});await putF(env,'tokens',await seal(env,token));await putF(env,'job',{active:false});await putF(env,'status',{connected:true,error:null,nextAttemptAt:0});return new Response(null,{status:303,headers:{Location:'/?forma=connected','Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});}catch(e){return fj({error:e.message},503);}finally{await release(env,l);}
+  try{const code=u.searchParams.get('code');if(!code||code.length>4096)return fj({error:'Invalid Autodesk authorization code.'},400);const token=await tokenRequest(env,{grant_type:'authorization_code',code,redirect_uri:env.APS_CALLBACK_URL});await putF(env,'tokens',await seal(env,token));await putF(env,'round-history-access',{canCreate:stored.value.roundCreate===true&&(!token.scope||token.scope.split(' ').includes('data:create'))});await putF(env,'job',{active:false});await putF(env,'status',{connected:true,error:null,nextAttemptAt:0});return new Response(null,{status:303,headers:{Location:'/?forma=connected','Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});}catch(e){return fj({error:e.message},503);}finally{await release(env,l);}
  }
  return fj({error:'Method or route not supported.'},405);
 }
 
 
 export async function refreshRoundHistory(env){if(!configured(env)||!env.BUCKET)return;const token=await accessToken(env);await syncRoundHistorySource(env,path=>getAPS(path,token),{accountId:'e14cd16e-b3b4-411a-91ea-9fcb7c2a73c8',projectId:FORMA_PROJECT});}
+
+async function requestRoundRefresh(env){
+ const canCreate=!!(await readF(env,'round-history-access'))?.value?.canCreate;
+ return requestRoundExtraction(env,async body=>{
+  const token=await accessToken(env),response=await fetch(API+'/data-connector/v1/accounts/e14cd16e-b3b4-411a-91ea-9fcb7c2a73c8/requests',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body),redirect:'manual',signal:AbortSignal.timeout(20000)});
+  if(!response.ok){const error=Error('Unable to request round history.');error.status=response.status;throw error;}return response.json();
+ },{projectId:FORMA_PROJECT,canCreate});
+}

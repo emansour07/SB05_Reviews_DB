@@ -1,5 +1,21 @@
 // Data Connector supplies explicit round numbers; Reviews progress supplies submission events.
 export const ROUND_HISTORY_KEY='sb05/forma/round-history-v1';
+export const ROUND_REQUEST_KEY='sb05/forma/round-history-request';
+export async function requestRoundExtraction(env,create,{projectId,canCreate,now=Date.now()}){
+ if(!canCreate)return {state:'reconnect-required'};
+ const object=await env.BUCKET.get(ROUND_REQUEST_KEY),old=object?await object.json():{};
+ // Shared across every viewer: at most 23 manual jobs/day, leaving room for the daily job.
+ if(old.nextRequestAt>now)return old;
+ const value={state:'requesting',requestedAt:now,nextRequestAt:now+65*60000};
+ if(!await env.BUCKET.put(ROUND_REQUEST_KEY,JSON.stringify(value),object?{onlyIf:{etagMatches:object.etag}}:{onlyIf:new Headers({'If-None-Match':'*'})}))return {state:'requesting'};
+ try{
+  const result=await create({description:'SB05 dashboard Refresh',scheduleInterval:'ONE_TIME',effectiveFrom:new Date(now).toISOString(),serviceGroups:['reviews'],projectIdList:[projectId],sendEmail:false});
+  if(!result?.id)throw Error('Invalid extraction response.');
+  value.state='pending';value.requestId=result.id;
+ }catch(e){value.state=e.status===403?'reconnect-required':'error';}
+ // A network failure may have created a job: retain cooldown to avoid duplicates.
+ await env.BUCKET.put(ROUND_REQUEST_KEY,JSON.stringify(value));return value;
+}
 // One-time historical backfill, verified against Forma's Initiator progress UI on
 // 2026-12-08. IDs join the exact numbered note records in the extract; no other
 // note is promoted to a submission. See ROUND_HISTORY.md for evidence and limits.
@@ -103,6 +119,8 @@ export async function syncRoundHistorySource(env,read,{accountId,projectId}){
   if(snapshot){const data=await snapshot.json();for(const s of [data.previous,data.current])if(s)for(const r of s.reviews){const result=applyReviewRoundHistory(r,history,s.reportAt),h=history.records[r.autodeskId];if(h)for(const e of result.reviewRounds||[])if(e.source==='forma-progress:submitted')h.observed[e.number]=e.submitted;}}
   const saved=await env.BUCKET.put(ROUND_HISTORY_KEY,JSON.stringify(history),cached?{onlyIf:{etagMatches:cached.etag}}:{onlyIf:new Headers({'If-None-Match':'*'})});
   if(!saved)throw Error('Round history changed during download. It will retry.');
+  const demandObject=await env.BUCKET.get(ROUND_REQUEST_KEY),demand=demandObject?await demandObject.json():null;
+  if(demand?.state==='pending'&&extractedAt>=demand.requestedAt)await env.BUCKET.put(ROUND_REQUEST_KEY,JSON.stringify({...demand,state:'complete',completedAt:Date.now()}),{onlyIf:{etagMatches:demandObject.etag}});
   status.state='connected';status.error=null;status.lastSuccessAt=Date.now();status.extractedAt=extractedAt;status.reviewCount=Object.keys(history.records).length;
  }catch(e){status.state='error';status.error=e.message;}
  finally{await env.BUCKET.put(statusKey,JSON.stringify(status));}
