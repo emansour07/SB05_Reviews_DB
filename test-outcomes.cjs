@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict'),C=require('./core.js');
+assert.equal(C.outcome({status:'已批准'}),'Approved');
+assert.equal(C.outcome({status:'已拒绝'}),'Rejected');
+assert.equal(C.outcome({status:'已拒絕'}),'Rejected');
+assert.equal(C.outcome({status:' Approved '}),'Approved');
+assert.equal(C.outcome({status:'APPROVED WITH COMMENTS'}),'Approved w/ comments');
+assert.equal(C.outcome({status:'Not approved'}),'Not approved');
+assert.equal(C.outcome({status:''}),'Pending decision');
+assert.equal(C.outcome({status:'Custom decision'}),'Custom decision');
+const mixed={files:[{status:'Approved'},{status:'已批准'},{status:'已拒绝'},{status:'Rejected'}]};
+assert.equal(C.reviewOutcome(mixed),'Approved + Rejected');
+assert.equal(mixed.files[1].status,'已批准','Original source status is preserved');
+assert.equal(C.reviewOutcome({files:[{status:'Approved'},{status:'已批准'}]}),'Approved');
+assert.equal(C.reviewOutcome({files:[{status:'Rejected'},{status:'已拒绝'}]}),'Rejected');
+assert.equal(C.reviewOutcome({files:[{status:'Approved'},{status:'Revise and Re-submit'},{status:'已拒绝'}]}),'Approved + Rejected + Revise and Re-submit');
+console.log('PASS equivalent English/Chinese outcomes, mixed decisions, unknown labels and unchanged source values.');

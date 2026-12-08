@@ -44,7 +44,7 @@ function parseWorkbook(wb,XLSX,name){
 }
 function isOpen(r){return /^OPEN(?:\b|\s|\()/.test(r.status);}
 function isClosed(r){return r.status==='CLOSED';}
-function outcome(f){return clean(f.status)||'Pending decision';}
+function outcome(f){const label=clean(f.status),key=label.toLowerCase().replace(/\s+/g,' ');return ({'已批准':'Approved','已拒绝':'Rejected','已拒絕':'Rejected','approved':'Approved','rejected':'Rejected','approved w/ comments':'Approved w/ comments','approved with comments':'Approved w/ comments','revise and re-submit':'Revise and Re-submit','revise and resubmit':'Revise and Re-submit'})[key]||label||'Pending decision';}
 function reviewOutcome(r){return [...new Set(r.files.map(outcome))].sort().join(' + ')||'Pending decision';}
 function urgency(r,t){if(!isOpen(r))return isClosed(r)?'Closed':r.status;if(!Number.isFinite(r.due))return 'No due date';if(r.due<t)return 'Overdue';if(Dates.workingDays(t,r.due)<=2)return 'Due within 2 working days';return 'On track';}
 function stats(rows,t){const open=rows.filter(isOpen),closed=rows.filter(isClosed),files=rows.flatMap(r=>r.files),outcomes={};for(const f of files){const k=outcome(f);outcomes[k]=(outcomes[k]||0)+1;}const cycles=closed.map(r=>reviewDays(r,t)).filter(n=>n!==null);return {total:rows.length,open:open.length,closed:closed.length,overdue:open.filter(r=>urgency(r,t)==='Overdue').length,dueSoon:open.filter(r=>urgency(r,t)==='Due within 2 working days').length,noDue:open.filter(r=>!r.due).length,files:files.length,outcomes,rework:closed.filter(r=>r.files.some(f=>/revise|re-submit|resubmit|reject/i.test(outcome(f)))).length,cycle:cycles.length?cycles.reduce((a,b)=>a+b,0)/cycles.length:null,cycleN:cycles.length,closeRate:rows.length?closed.length/rows.length:0};}
