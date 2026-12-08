@@ -8,7 +8,7 @@ const call=(path,method='GET',headers=viewer)=>worker.fetch(new Request('https:/
 const records=Array.from({length:38},(_,i)=>({id:'uuid-'+i,sequenceId:i+1,name:'Review '+i,status:'OPEN',createdAt:'2026-12-03T06:14:00Z',currentStepDueDate:'2026-12-05T06:14:00Z',currentStepId:'s1'}));
 records[37]={...records[37],status:'CLOSED',currentStepDueDate:null,finishedAt:'2026-12-07T06:14:00Z'};
 const workflow={name:'B8_ARC',steps:[{id:'i',name:'Initiator',type:'INITIATOR'},{id:'s1',name:'Review',type:'REVIEWER',duration:2,dueDateType:'CALENDAR_DAY'}]};
-let reads=0,fail=false;
+let reads=0,fail=false,timeoutOnce=false;
 const original=globalThis.fetch;
 globalThis.fetch=async(url,options)=>{
  assert.equal(options.redirect,'manual');
@@ -17,6 +17,7 @@ globalThis.fetch=async(url,options)=>{
  if(url.includes('/reviews?'))return Response.json({results:records,pagination:{totalResults:38}});
  if(url.endsWith('/workflow'))return Response.json(workflow);
  if(url.includes('/progress?')){
+  if(timeoutOnce){timeoutOnce=false;throw new DOMException('Temporary upstream timeout','TimeoutError');}
   const count=url.includes('/uuid-0/')?75:2,offset=Number(new URL(url).searchParams.get('offset'));
   const progress=Array.from({length:count},(_,i)=>i===count-1?{stepId:'i',status:'SUBMITTED',endTime:records[0].createdAt}:{stepId:'s1',status:'UNCLAIMED',endTime:null});
   return Response.json({results:progress.slice(offset,offset+50),pagination:{totalResults:count}});
@@ -51,7 +52,15 @@ try{
  await reset();assert((await (await call('/api/forma/refresh','POST')).json()).updating);fail=true;
  assert.equal((await call('/api/forma/refresh','POST')).status,503);assert.deepEqual(await (await call('/api/snapshot')).json(),published);
  assert.equal((await (await env.BUCKET.get('sb05/forma/job')).json()).active,false);
- fail=false;await reset();assert((await (await call('/api/forma/refresh','POST')).json()).updating);
+ fail=false;await reset();timeoutOnce=true;
+ const retry=await (await call('/api/forma/refresh','POST')).json();assert(retry.updating);assert(retry.retryAfterMs>0);
+ const checkpoint=await (await env.BUCKET.get('sb05/forma/job')).json();assert(checkpoint.active);assert(checkpoint.listDone);assert.equal(checkpoint.transientRetries,1);
+ assert.deepEqual(await (await call('/api/snapshot')).json(),published,'Timeout cannot publish partial data');
+ reads=0;assert((await (await call('/api/forma/refresh','POST')).json()).updating);assert.equal(reads,0,'Retry backoff makes no provider calls');
+ checkpoint.retryAt=0;await env.BUCKET.put('sb05/forma/job',JSON.stringify(checkpoint));
+ assert((await (await call('/api/forma/refresh','POST')).json()).updating,'Resume after timeout');
+ assert.equal((await (await env.BUCKET.get('sb05/forma/job')).json()).transientRetries,0);
+
  const replacement={...published,revision:99};await env.BUCKET.put('sb05/shared-snapshot-v2.json',JSON.stringify(replacement));
  let result;for(let i=0;i<8;i++){result=await call('/api/forma/refresh','POST');if(result.status!==200||!(await result.json()).updating)break;}
  assert.equal(result.status,503);assert.equal((await (await call('/api/snapshot')).json()).revision,99,'A concurrent upload must win over an older staged job');

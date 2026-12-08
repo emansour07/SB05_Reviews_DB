@@ -138,6 +138,7 @@ async function syncFormaBatched(env,readSnapshot,validate,manual){
   if(job?.timingSchema!==2)job=null;
   // Large projects need more than twenty minute ticks at the free-plan budget.
   if(job?.active&&Date.now()-job.startedAt>3600000)throw Error('The update expired. Retry synchronization.');
+  if(job?.active&&job.retryAt>Date.now())return {updating:true,retryAfterMs:job.retryAt-Date.now()};
   if(!job?.active){
    const next=manual&&!state.error?(state.lastAttemptAt||0)+60000:state.nextAttemptAt||0;
    if(next>Date.now())return {skipped:true,retryAfterMs:next-Date.now()};
@@ -166,6 +167,7 @@ async function syncFormaBatched(env,readSnapshot,validate,manual){
     job.mapped.push(mapFormaReview(review,job.pending.workflow,job.pending.files,job.pending.progress));job.index++;job.pending=null;
    }
   }
+  job.retryAt=0;job.transientRetries=0;
   if(!job.listDone||job.index<job.raw.length){await putF(env,'job',job);return {updating:true,skipped:false,retryAfterMs:800};}
   const before=await readSnapshot(env);
   if(before.etag!==job.baseEtag)throw Error('The shared report changed during synchronization. Retry.');
@@ -179,6 +181,15 @@ async function syncFormaBatched(env,readSnapshot,validate,manual){
   await putF(env,'status',{connected:true,lastSuccessAt:now,lastAttemptAt:job.startedAt,nextAttemptAt:job.startedAt+PERIOD,error:null});
   return {ok:true,reviewCount:current.reviews.length,lastSuccessAt:now};
  }catch(e){
+  // Keep the last successful batch when an upstream GET temporarily times out.
+  // Invalid data, permissions and concurrent writes still fail atomically.
+  const transient=e.name==='TimeoutError'||e.name==='AbortError'||[429,500,502,503,504].includes(e.status);
+  if(job?.active&&transient&&(job.transientRetries||0)<3){
+   job.transientRetries=(job.transientRetries||0)+1;
+   job.retryAt=Date.now()+(e.status===429?60000:10000);
+   await putF(env,'job',job);
+   return {updating:true,skipped:false,retryAfterMs:job.retryAt-Date.now()};
+  }
   await putF(env,'job',{active:false});
   const old=(await readF(env,'status'))?.value||{};
   await putF(env,'status',{...old,error:e.message,lastAttemptAt:Date.now(),nextAttemptAt:Date.now()+(e.status===429?900000:PERIOD)});throw e;
