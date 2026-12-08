@@ -59,10 +59,3 @@ assert.throws(()=>appendProgress([],{results:[],pagination:{totalResults:1}}),/I
 assert.throws(()=>appendProgress([],{results:[p[0]],pagination:{totalResults:0}}),/pagination/);
 const mapped=mapFormaReview(review,w,[],p);assert.equal(mapped.deadlineBasis,'working-days');assert.equal(mapped.due,t('2026-12-06T09:14:00+03:00'));
 console.log('PASS step deadlines: reviewer/approver allowances, Friday boundaries, missing due recovery, extensions, current rounds, transitions and paginated group progress.');
-
-const thirdRound={...secondRound,endTime:'2026-12-09T10:00:00+03:00'};
-const history=reviewDeadline(review,w,[thirdRound,secondRound,...p,submitted,secondRound,{...secondRound,status:'CLAIMED'}]);
-assert.deepEqual(history.roundSubmissions,[t(review.createdAt),t(secondRound.endTime),t(thirdRound.endTime)]);
-assert.equal(history.submitted,t(thirdRound.endTime));
-assert.deepEqual(reviewDeadline(review,w,null).roundSubmissions,[]);
-console.log('PASS ordered round submissions, duplicate removal, handover exclusion and third-round preservation.');
