@@ -8,9 +8,13 @@ assert.equal(C.outcome({status:'Not approved'}),'Not approved');
 assert.equal(C.outcome({status:''}),'Pending decision');
 assert.equal(C.outcome({status:'Custom decision'}),'Custom decision');
 const mixed={files:[{status:'Approved'},{status:'已批准'},{status:'已拒绝'},{status:'Rejected'}]};
-assert.equal(C.reviewOutcome(mixed),'Approved + Rejected');
+assert.equal(C.reviewOutcome(mixed),'Mixed outcomes');
 assert.equal(mixed.files[1].status,'已批准','Original source status is preserved');
 assert.equal(C.reviewOutcome({files:[{status:'Approved'},{status:'已批准'}]}),'Approved');
 assert.equal(C.reviewOutcome({files:[{status:'Rejected'},{status:'已拒绝'}]}),'Rejected');
-assert.equal(C.reviewOutcome({files:[{status:'Approved'},{status:'Revise and Re-submit'},{status:'已拒绝'}]}),'Approved + Rejected + Revise and Re-submit');
+assert.equal(C.reviewOutcome({files:[{status:'Approved'},{status:'Revise and Re-submit'},{status:'已拒绝'}]}),'Mixed outcomes');
 console.log('PASS equivalent English/Chinese outcomes, mixed decisions, unknown labels and unchanged source values.');
+
+assert.equal(C.reviewOutcome({files:[]}),'Pending decision');
+assert.equal(C.reviewOutcome({files:[{status:'Approved'},{status:''}]}),'Mixed outcomes');
+assert.equal(C.reviewOutcome({files:[{status:'Custom decision'}]}),'Custom decision');
