@@ -1,4 +1,5 @@
 import {formaRoutes} from './forma.mjs';
+import {enrichRoundReviews} from './round-history.mjs';
 export {stored,validateSnapshot};
 const KEY='sb05/shared-snapshot-v2.json';
 const json=(data,status=200,headers={})=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers}});
@@ -22,7 +23,7 @@ export const handler={async fetch(request,env){
  if(url.pathname==='/api/snapshot'){
   if(!env.BUCKET)return json({error:'Shared storage is unavailable. No report has been changed.'},503);
   try{
-   if(request.method==='GET'){const {data}=await stored(env),tag='"'+data.revision+'"';if(request.headers.get('If-None-Match')===tag)return new Response(null,{status:304,headers:{ETag:tag,'Cache-Control':'no-store'}});return json(data,200,{ETag:tag});}
+   if(request.method==='GET'){const saved=await stored(env),data={...saved.data,current:{...saved.data.current,reviews:await enrichRoundReviews(env,saved.data.current.reviews,saved.data.current.reportAt)}};const historyObject=await env.BUCKET.get('sb05/forma/round-history-v1');const tag='"'+data.revision+'-'+(historyObject?.etag||'none')+'"';if(request.headers.get('If-None-Match')===tag)return new Response(null,{status:304,headers:{ETag:tag,'Cache-Control':'no-store'}});return json(data,200,{ETag:tag});}
    if(request.method!=='PUT')return json({error:'Method not allowed.'},405);
    if(!canUpload)return json({error:'Only the dashboard owner can publish a new log.'},403);
    if(request.headers.get('Origin')!==url.origin)return json({error:'Invalid request origin.'},403);

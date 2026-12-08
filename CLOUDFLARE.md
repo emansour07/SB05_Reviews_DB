@@ -34,7 +34,7 @@ Run `node build.cjs --pages`, `node test-forma.mjs`, `node test-cloudflare.mjs`,
 
 Tests cover owner authorization, forged identity headers, cookie tampering/expiry, atomic storage, OAuth replay, encrypted tokens, viewer refresh cooldowns and locks, failed-update retention, pagination, and CORS. Complete a real SB05 sync before switching the frontend to Cloudflare.
 
-The connector reads active/non-archived reviews and latest-round document versions. Round numbers and document comments are unavailable from the selected endpoints and omitted from the Forma viewer. Technical notices and connection controls are hidden from regular viewers.
+The connector reads active/non-archived reviews and latest-round document versions. Round numbers and verified submission dates are enriched from the Data Connector Reviews extract; see ROUND_HISTORY.md. Document comments are not imported. Technical notices and connection controls are hidden from regular viewers.
 
 ## Review deadlines
 

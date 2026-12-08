@@ -1,5 +1,6 @@
 // Autodesk Reviews integration. All provider calls and credentials remain server-side.
 import './date-rules.js';
+import {enrichRoundReviews,syncRoundHistorySource} from './round-history.mjs';
 export const FORMA_PROJECT='3a53d588-cf1e-451a-8083-4febcfb07486';
 const FROOT='sb05/forma/', API='https://developer.api.autodesk.com', PERIOD=300000;
 const fj=(v,status=200,headers={})=>new Response(JSON.stringify(v),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store',...headers}});
@@ -77,7 +78,7 @@ export function mapFormaReview(r,w,versions,progress){
  const people=[...(next.claimedBy||[]),...(c.users||[]),...(c.roles||[]),...(c.companies||[])].map(v=>txt(v.name)||txt(v.autodeskId)).filter(Boolean);
  const workflow=txt(w.name),s=workflow.toUpperCase();
  const discipline=/(?:^|_)ARC?(?:_|$)/.test(s)?'Architecture':/(?:^|_)STR?(?:_|$)/.test(s)?'Structure':/(?:^|_)(MECH?|MEC)(?:_|$)/.test(s)?'Mechanical':/(?:^|_)ELEC?(?:_|$)/.test(s)?'Electrical':/(?:^|_)CIV(?:_|$)/.test(s)?'Civil':workflow;
- return {id:String(r.sequenceId),autodeskId:r.id,round:'—',status:txt(r.status).toUpperCase(),name:txt(r.name),workflow,discipline,owner:[...new Set(people)].join(', '),initiator:txt(r.createdBy?.name),approver:txt(r.approvedBy?.name),...reviewDeadline(r,w,progress),created:epoch(r.createdAt),finished:epoch(r.finishedAt),step:step?.name||(r.status==='CLOSED'?'Review closed':'Step not supplied'),steps:w.steps.length,progress:'',files:versions.map(f=>({name:txt(f.reviewContent?.name||f.name),path:'',version:txt(f.urn?.match(/[?&]version=(\d+)/)?.[1]),status:txt(f.approveStatus?.label),comments:'',description:''}))};
+ return {id:String(r.sequenceId),autodeskId:r.id,round:'—',status:txt(r.status).toUpperCase(),name:txt(r.name),workflow,discipline,owner:[...new Set(people)].join(', '),initiator:txt(r.createdBy?.name),approver:txt(r.approvedBy?.name),...reviewDeadline(r,w,progress),sourceUpdatedAt:epoch(r.updatedAt),stepType:step?.type||null,created:epoch(r.createdAt),finished:epoch(r.finishedAt),step:step?.name||(r.status==='CLOSED'?'Review closed':'Step not supplied'),steps:w.steps.length,progress:'',files:versions.map(f=>({name:txt(f.reviewContent?.name||f.name),path:'',version:txt(f.urn?.match(/[?&]version=(\d+)/)?.[1]),status:txt(f.approveStatus?.label),comments:'',description:''}))};
 }
 // Progress records have no unique ID and repeated participant entries are valid.
 export function appendProgress(target,data){
@@ -106,7 +107,7 @@ export async function syncForma(env,readSnapshot,validate,manual=false){
   const deadline=Date.now()+180000;
   for(const r of raw){if(Date.now()>deadline)throw Error('Synchronization time limit reached. The previous snapshot is retained.');if(/\bVOID(?:ED)?\b/i.test(r.status)){voidCount++;continue;}const path=base+'/reviews/'+encodeURIComponent(r.id);const w=await getAPS(path+'/workflow',token),files=await listAPS(path+'/versions',token),progress=needsProgress(r,w)?await reviewProgress(path,token):null;reviews.push(mapFormaReview(r,w,files,progress));}
   if(!reviews.length&&before.data.current.reviews.length)throw Error('Autodesk returned no non-void reviews. The previous snapshot is retained for verification.');
-  const now=Date.now(),current=validate({schema:1,name:'Autodesk Forma · SB05 Reviews',project:FORMA_PROJECT,source:'forma',reportAt:now,loadedAt:now,reviews,voidCount,uniqueCount:raw.length,warnings:['Forma returns the latest review round. Round number and document comments are not supplied by this connection. Archived reviews are excluded.']});
+  const now=Date.now(),current=validate({schema:1,name:'Autodesk Forma · SB05 Reviews',project:FORMA_PROJECT,source:'forma',reportAt:now,loadedAt:now,reviews:await enrichRoundReviews(env,reviews,now,true),voidCount,uniqueCount:raw.length,warnings:['Forma returns the latest review round. Round number and document comments are not supplied by this connection. Archived reviews are excluded.']});
   const same=JSON.stringify(reviews)===JSON.stringify(before.data.current.reviews),value={revision:before.data.revision+1,current,previous:same?before.data.previous:before.data.current,updatedAt:now};
   const saved=await env.BUCKET.put('sb05/shared-snapshot-v2.json',JSON.stringify(value),{onlyIf:before.etag?{etagMatches:before.etag}:new Headers({'If-None-Match':'*'})});
   if(!saved)throw Error('The shared report changed during synchronization. Retry.');
@@ -172,7 +173,7 @@ async function syncFormaBatched(env,readSnapshot,validate,manual){
   const before=await readSnapshot(env);
   if(before.etag!==job.baseEtag)throw Error('The shared report changed during synchronization. Retry.');
   if(!job.mapped.length&&before.data.current.reviews.length)throw Error('Autodesk returned no non-void reviews. The previous report is retained.');
-  const now=Date.now(),current=validate({schema:1,name:'Autodesk Forma · SB05 Reviews',project:FORMA_PROJECT,source:'forma',reportAt:now,loadedAt:now,reviews:job.mapped,voidCount:job.voidCount,uniqueCount:job.raw.length,warnings:[]});
+  const now=Date.now(),current=validate({schema:1,name:'Autodesk Forma · SB05 Reviews',project:FORMA_PROJECT,source:'forma',reportAt:now,loadedAt:now,reviews:await enrichRoundReviews(env,job.mapped,now,true),voidCount:job.voidCount,uniqueCount:job.raw.length,warnings:[]});
   const same=JSON.stringify(current.reviews)===JSON.stringify(before.data.current.reviews);
   const value={revision:before.data.revision+1,current,previous:same?before.data.previous:before.data.current,updatedAt:now};
   const saved=await env.BUCKET.put('sb05/shared-snapshot-v2.json',JSON.stringify(value),{onlyIf:before.etag?{etagMatches:before.etag}:new Headers({'If-None-Match':'*'})});
@@ -203,7 +204,8 @@ export async function formaRoutes(request,env,owner,readSnapshot,validate){
   const job=env.BUCKET?(await readF(env,'job'))?.value:null;
   const lock=env.BUCKET?(await readF(env,'lease'))?.value:null;
   const tokens=env.BUCKET?!!await readF(env,'tokens'):false;
-  return fj({configured:configured(env),connected:tokens,projectId:FORMA_PROJECT,lastSuccessAt:state.lastSuccessAt||null,lastAttemptAt:state.lastAttemptAt||null,error:state.error||null,intervalMinutes:5,syncProgress:job?.active?{processed:job.index,total:job.listDone?job.raw.length:null,startedAt:job.startedAt,retryAt:job.retryAt||null,lockUntil:lock?.until||null,currentReview:job.raw[job.index]?.sequenceId||null,filesRead:job.pending?.files.length||0,progressRead:job.pending?.progress.length||0}:null,...(owner?{callbackUrl:u.origin+'/api/forma/callback',schedulerConfigured:!!env.SB05_SYNC_SECRET}: {})});
+  const roundHistory=(await readF(env,'round-history-status'))?.value||null;
+  return fj({configured:configured(env),connected:tokens,roundHistory:roundHistory?{state:roundHistory.state,extractedAt:roundHistory.extractedAt||null,lastSuccessAt:roundHistory.lastSuccessAt||null,error:roundHistory.error||null}:null,projectId:FORMA_PROJECT,lastSuccessAt:state.lastSuccessAt||null,lastAttemptAt:state.lastAttemptAt||null,error:state.error||null,intervalMinutes:5,syncProgress:job?.active?{processed:job.index,total:job.listDone?job.raw.length:null,startedAt:job.startedAt,retryAt:job.retryAt||null,lockUntil:lock?.until||null,currentReview:job.raw[job.index]?.sequenceId||null,filesRead:job.pending?.files.length||0,progressRead:job.pending?.progress.length||0}:null,...(owner?{callbackUrl:u.origin+'/api/forma/callback',schedulerConfigured:!!env.SB05_SYNC_SECRET}: {})});
  }
  if(path==='/api/forma/refresh'&&request.method==='POST'){
   if(![u.origin,'https://emansour07.github.io'].includes(request.headers.get('Origin')))return fj({error:'Refresh is unavailable from this page.'},403);
@@ -238,3 +240,5 @@ export async function formaRoutes(request,env,owner,readSnapshot,validate){
  return fj({error:'Method or route not supported.'},405);
 }
 
+
+export async function refreshRoundHistory(env){if(!configured(env)||!env.BUCKET)return;const token=await accessToken(env);await syncRoundHistorySource(env,path=>getAPS(path,token),{accountId:'e14cd16e-b3b4-411a-91ea-9fcb7c2a73c8',projectId:FORMA_PROJECT});}

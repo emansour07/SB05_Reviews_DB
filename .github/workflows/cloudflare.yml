@@ -25,6 +25,8 @@ jobs:
       - run: node test-review-deadlines.mjs
       - run: node test-kpis.cjs
       - run: node test-outcomes.cjs
+      - run: node test-rounds.cjs
+      - run: node test-round-history.mjs
       - run: node test-pdf-types.cjs
       - name: Deploy Worker
         run: npx --yes wrangler@4.160.0 deploy

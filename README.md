@@ -37,7 +37,7 @@ The APS application must be provisioned in Autodesk Custom Integrations, and the
 
 `https://sb05-reviews-api.eslam-mansour.workers.dev/api/forma/callback`
 
-The connector reads active/non-archived reviews and latest-round document versions. Exact approval labels, workflow state, assignees and available dates are preserved. Unavailable round numbers and document comments are omitted for Forma data.
+The connector reads active/non-archived reviews and latest-round document versions. Exact approval labels, workflow state, assignees and available dates are preserved. Round numbers and verified submission dates are enriched from the scheduled Data Connector Reviews extract; see ROUND_HISTORY.md. Document comments are not imported.
 
 ## Development
 

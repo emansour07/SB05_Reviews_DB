@@ -1,6 +1,6 @@
 import {DurableObject} from 'cloudflare:workers';
 import {createHandler,stored,validateSnapshot} from '../worker.mjs';
-import {syncForma} from '../forma.mjs';
+import {syncForma,refreshRoundHistory} from '../forma.mjs';
 import {SQLiteStore} from './store.mjs';
 import {isOwner,sessionCookie,readLoginKey,readLoginForm,loginPage} from './auth.mjs';
 import {OwnerCodeAuth,codePage,codeSavedPage} from './owner-code.mjs';
@@ -64,6 +64,7 @@ export class SB05State extends DurableObject {
   }
   async tick(){
     if(this.runtime.FORMA_SYNC_ENABLED!=='true')return;
+    await refreshRoundHistory(this.runtime).catch(()=>{});
     await syncForma(this.runtime,stored,validateSnapshot).catch(()=>{});
   }
 }

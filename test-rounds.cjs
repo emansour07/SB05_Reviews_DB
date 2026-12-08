@@ -1,0 +1,14 @@
+const assert=require('node:assert/strict'),C=require('./core.js');
+const created=Date.parse('2026-11-30T13:18:39.502Z'),submitted=Date.parse('2026-12-06T10:46:02.156Z');
+const r={created,submitted,round:'—',roundSubmissions:[submitted]};
+for(const n of [1,2,3])assert.equal(C.roundSubmission(r,n).state,'unavailable','Creation, date differences and legacy progress arrays must not infer rounds');
+const confirmed={...r,round:2,reviewRounds:[{number:2,submitted}]};
+assert.equal(C.roundSubmission(confirmed,1).state,'unavailable');
+assert.equal(C.roundSubmission(confirmed,2).date,submitted);
+assert.equal(C.roundSubmission(confirmed,3).state,'not-applicable');
+assert.equal(C.submissionDate(confirmed),submitted);
+const returned={...r,round:3,reviewRounds:[{number:2,submitted},{number:3,submitted:null,submissionStatus:'not-submitted'}]};
+assert.equal(C.roundSubmission(returned,3).state,'not-submitted');
+assert.equal(C.roundSubmission({...r,reviewRounds:[{number:1,submitted:created}]},1).date,created,'A date is usable only when the source explicitly ties it to a round');
+assert.equal(C.roundSubmission({...r,round:3,reviewRounds:[{number:3,submitted:'bad'}]},3).state,'unavailable');
+console.log('PASS confirmed round dates and distinct unavailable, unsubmitted and inapplicable states.');

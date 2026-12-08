@@ -84,6 +84,15 @@ const pdfCount=r=>pdfCounts(r).total;
 const drawingCount=r=>pdfCounts(r).drawing;
 const sizeBand=n=>n<1?'No drawings':n<5?'1–4':n<=10?'5–10':n<=20?'11–20':'>20';
 // Forma supplies the latest round's initiation; legacy uploaded logs retain their own submission date.
+// Round dates require numbered source records. Creation time is never a submission.
+function roundSubmission(r,number){
+ const entry=Array.isArray(r.reviewRounds)?r.reviewRounds.find(x=>x.number===number):null;
+ if(entry&&Number.isFinite(entry.submitted))return {state:'submitted',date:entry.submitted,label:''};
+ if(entry?.submissionStatus==='not-submitted')return {state:'not-submitted',date:null,label:'Not submitted'};
+ const current=typeof r.round==='number'?r.round:/^[1-9]\d*$/.test(String(r.round))?Number(r.round):null;
+ if(Number.isInteger(current)&&current>0&&number>current)return {state:'not-applicable',date:null,label:'Not applicable'};
+ return {state:'unavailable',date:null,label:'History unavailable'};
+}
 function submissionDate(r){return Object.prototype.hasOwnProperty.call(r,'submitted')?(Number.isFinite(r.submitted)?r.submitted:null):(Number.isFinite(r.created)?r.created:null);}
 function reviewDays(r,t){const start=submissionDate(r),end=isClosed(r)?r.finished:isOpen(r)?t:null;return Number.isFinite(start)&&Number.isFinite(end)&&end>=start?Dates.workingDays(start,end):null;}
 const ageBand=n=>n===null?'Unknown age':n<=1?'≤1 working day':n<=2?'>1–2 working days':n<=3?'>2–3 working days':'>3 working days';
@@ -101,6 +110,6 @@ function workloadMatches(r,value,t){if(!value)return true;const [kind,arg,band]=
 }
 function workloadLabel(value){const [kind,arg,band]=value.split('|');return kind==='document'?PDF_LABELS[arg]:kind==='all'?'Drawings':kind==='state'?arg+' · drawings':kind==='size'?arg+' drawings / package':kind==='within'?'Within '+band+' working days · '+(arg==='open'?'under review':'completed'):kind==='age'?band+' · '+(arg==='open'?'under review':'completed'):value;}
 function formaReviewUrl(r,project){const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;const projectId=clean(project).replace(/^b\./,'');return uuid.test(projectId)&&uuid.test(r.autodeskId||'')?'https://acc.autodesk.com/docs/reviews/projects/'+projectId+'/'+r.autodeskId:null;}
-root.SB05={DAY,date,discipline,parseWorkbook,isOpen,isClosed,outcome,reviewOutcome,urgency,stats,compare,pdfCount,drawingCount,pdfCounts,pdfType,pdfClassification,documentType,documentClassification,modelCount,documentCount,PDF_TYPES,PDF_LABELS,sizeBand,submissionDate,reviewDays,ageBand,drawingMetrics,workloadMatches,workloadLabel,SIZE_BANDS,AGE_BANDS,formaReviewUrl};
+root.SB05={DAY,date,discipline,parseWorkbook,isOpen,isClosed,outcome,reviewOutcome,urgency,stats,compare,pdfCount,drawingCount,pdfCounts,pdfType,pdfClassification,documentType,documentClassification,modelCount,documentCount,PDF_TYPES,PDF_LABELS,sizeBand,roundSubmission,submissionDate,reviewDays,ageBand,drawingMetrics,workloadMatches,workloadLabel,SIZE_BANDS,AGE_BANDS,formaReviewUrl};
 if(typeof module!=='undefined')module.exports=root.SB05;
 })(typeof window!=='undefined'?window:globalThis);
