@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {reviewDeadline,appendProgress,mapFormaReview,currentRoundSubmitted} from './forma.mjs';
+import {reviewDeadline,appendProgress,mapFormaReview,currentRoundSubmitted,mapWorkflowSteps} from './forma.mjs';
 import D from './date-rules.js';
 import C from './core.js';
 const t=Date.parse;
@@ -59,3 +59,14 @@ assert.throws(()=>appendProgress([],{results:[],pagination:{totalResults:1}}),/I
 assert.throws(()=>appendProgress([],{results:[p[0]],pagination:{totalResults:0}}),/pagination/);
 const mapped=mapFormaReview(review,w,[],p);assert.equal(mapped.deadlineBasis,'working-days');assert.equal(mapped.due,t('2026-12-06T09:14:00+03:00'));
 console.log('PASS step deadlines: reviewer/approver allowances, Friday boundaries, missing due recovery, extensions, current rounds, transitions and paginated group progress.');
+
+const schedule=mapWorkflowSteps(approver,w,[...p,submitted]);
+assert.deepEqual(schedule.map(s=>s.state),['completed','completed','current']);
+assert.equal(schedule[1].completedAt,t(submitted.endTime));
+assert.deepEqual(mapWorkflowSteps(review,w,p).map(s=>s.state),['completed','current','waiting']);
+const returnedSteps=mapWorkflowSteps({...review,currentStepId:'i'},w,[...p,submitted]);
+assert.deepEqual(returnedSteps.map(s=>s.state),['current','waiting','waiting']);
+assert.equal(returnedSteps[1].completedAt,null,'Returned round must not show previous completion');
+assert.deepEqual(mapWorkflowSteps({...review,status:'CLOSED'},w,p).map(s=>s.state),['completed','completed','not-reached'],'Early closure must not mark a later approver complete');
+const partial=mapWorkflowSteps(review,w,[...p,submitted]);assert.equal(partial[1].state,'current');assert.equal(partial[1].completedAt,null,'One participant submitting does not complete the active group step');
+console.log('PASS workflow step schedule: current, completed, waiting, returned, group and early-closed steps.');

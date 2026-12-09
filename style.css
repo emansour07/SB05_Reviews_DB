@@ -31,3 +31,5 @@
 .report-dates{margin:16px 0;align-items:end}.report-date-note{max-width:360px;font-size:12px;color:#666}.summary-item small{font-size:11px}
 
 .filters{flex-wrap:wrap}
+
+.step-cell{min-width:200px}.step-schedule{display:grid;gap:8px}.step-item{border-left:2px solid #d8dddc;padding-left:8px;line-height:1.5}.step-item strong,.step-item span,.step-item small{display:block}.step-item strong{font-size:10px}.step-item span{font-size:10px;color:#63716d}.step-item.completed{border-color:#83ac99}.step-item.current{border-color:#cda35f}.step-item.overdue{border-color:#bf6956}.step-item.overdue span{color:#a64f40}.step-item small{font-size:9px;color:#73868a}

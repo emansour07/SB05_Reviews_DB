@@ -78,7 +78,17 @@ export function mapFormaReview(r,w,versions,progress){
  const people=[...(next.claimedBy||[]),...(c.users||[]),...(c.roles||[]),...(c.companies||[])].map(v=>txt(v.name)||txt(v.autodeskId)).filter(Boolean);
  const workflow=txt(w.name),s=workflow.toUpperCase();
  const discipline=/(?:^|_)ARC?(?:_|$)/.test(s)?'Architecture':/(?:^|_)STR?(?:_|$)/.test(s)?'Structure':/(?:^|_)(MECH?|MEC)(?:_|$)/.test(s)?'Mechanical':/(?:^|_)ELEC?(?:_|$)/.test(s)?'Electrical':/(?:^|_)CIV(?:_|$)/.test(s)?'Civil':workflow;
- return {id:String(r.sequenceId),autodeskId:r.id,round:'—',status:txt(r.status).toUpperCase(),name:txt(r.name),workflow,discipline,owner:[...new Set(people)].join(', '),initiator:txt(r.createdBy?.name),approver:txt(r.approvedBy?.name),...reviewDeadline(r,w,progress),sourceUpdatedAt:epoch(r.updatedAt),stepType:step?.type||null,created:epoch(r.createdAt),finished:epoch(r.finishedAt),step:step?.name||(r.status==='CLOSED'?'Review closed':'Step not supplied'),steps:w.steps.length,progress:'',files:versions.map(f=>({name:txt(f.reviewContent?.name||f.name),path:'',version:txt(f.urn?.match(/[?&]version=(\d+)/)?.[1]),status:txt(f.approveStatus?.label),comments:'',description:''}))};
+ return {id:String(r.sequenceId),autodeskId:r.id,round:'—',status:txt(r.status).toUpperCase(),name:txt(r.name),workflow,discipline,owner:[...new Set(people)].join(', '),initiator:txt(r.createdBy?.name),approver:txt(r.approvedBy?.name),...reviewDeadline(r,w,progress),workflowSteps:mapWorkflowSteps(r,w,progress),sourceUpdatedAt:epoch(r.updatedAt),stepType:step?.type||null,created:epoch(r.createdAt),finished:epoch(r.finishedAt),step:step?.name||(r.status==='CLOSED'?'Review closed':'Step not supplied'),steps:w.steps.length,progress:'',files:versions.map(f=>({name:txt(f.reviewContent?.name||f.name),path:'',version:txt(f.urn?.match(/[?&]version=(\d+)/)?.[1]),status:txt(f.approveStatus?.label),comments:'',description:''}))};
+}
+export function mapWorkflowSteps(r,w,progress){
+ const current=w.steps.findIndex(s=>s.id===r.currentStepId),roundStart=currentRoundSubmitted(w,progress),returned=r.status==='OPEN'&&w.steps[current]?.type==='INITIATOR';
+ return w.steps.map((s,index)=>{
+  const events=returned?[]:(progress||[]).filter(p=>p.stepId===s.id&&p.status==='SUBMITTED'&&Number.isFinite(epoch(p.endTime))&&(roundStart===null||epoch(p.endTime)>=roundStart));
+  const completedAt=globalThis.DateRules.latest(events.map(p=>p.endTime));
+  let state='unavailable';
+  if(current>=0){if(index<current)state='completed';else if(index===current)state=r.status==='OPEN'?'current':r.status==='CLOSED'?'completed':'unavailable';else state=r.status==='OPEN'?'waiting':r.status==='CLOSED'?'not-reached':'unavailable';}
+  return {name:txt(s.name)||txt(s.type),type:s.type,state,completedAt:state==='completed'?completedAt:null,duration:Number.isInteger(s.duration)?s.duration:null};
+ });
 }
 // Progress records have no unique ID and repeated participant entries are valid.
 export function appendProgress(target,data){
