@@ -80,3 +80,13 @@ const closedSteps=mapWorkflowSteps({...approver,status:'CLOSED',finishedAt:'2026
 assert.equal(closedSteps[2].completedAt,t('2026-12-05T10:00:00+03:00'));
 assert.equal(D.workingDays(closedSteps[2].startedAt,closedSteps[2].completedAt),0.75,'Actual approver time excludes Friday');
 console.log('PASS per-step benchmarks and actual interval boundaries.');
+
+const overallReview={status:'OPEN',stepType:'REVIEWER',submitted:t('2026-12-06T23:31:00+03:00'),due:t('2026-12-08T23:31:00+03:00'),workflowSteps:[{type:'REVIEWER',duration:2},{type:'APPROVER',duration:1}]};
+assert.equal(C.urgency(overallReview,t('2026-12-09T12:00:00+03:00')),'Overdue');
+assert.equal(C.overallTiming(overallReview,t('2026-12-09T12:00:00+03:00')).label,'Within overall allowance');
+assert.equal(C.overallTiming(overallReview,t('2026-12-09T23:31:01+03:00')).label,'Overall overdue');
+assert.equal(C.overallTiming({...overallReview,status:'CLOSED',finished:t('2026-12-09T12:00:00+03:00')},t('2026-12-20')).label,'Completed within allowance');
+assert.equal(C.overallTiming({...overallReview,stepType:'INITIATOR'},Date.now()).label,'Awaiting submission');
+assert.equal(C.overallTiming({...overallReview,workflowSteps:[{type:'REVIEWER',duration:null}]},Date.now()).label,'Timing unavailable');
+assert.equal(C.overallTiming({...overallReview,submitted:t('2026-12-03T09:00:00+03:00')},t('2026-12-06T09:00:00+03:00')).due,t('2026-12-07T09:00:00+03:00'),'Overall allowance excludes Friday');
+console.log('PASS distinct step/overall timing, closed duration, missing allowances, resubmission and Friday exclusion.');
