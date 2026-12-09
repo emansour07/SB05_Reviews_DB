@@ -70,3 +70,13 @@ assert.equal(returnedSteps[1].completedAt,null,'Returned round must not show pre
 assert.deepEqual(mapWorkflowSteps({...review,status:'CLOSED'},w,p).map(s=>s.state),['completed','completed','not-reached'],'Early closure must not mark a later approver complete');
 const partial=mapWorkflowSteps(review,w,[...p,submitted]);assert.equal(partial[1].state,'current');assert.equal(partial[1].completedAt,null,'One participant submitting does not complete the active group step');
 console.log('PASS workflow step schedule: current, completed, waiting, returned, group and early-closed steps.');
+
+assert.equal(schedule[1].startedAt,t(review.createdAt));
+assert.equal(schedule[2].startedAt,t(submitted.endTime));
+assert.equal(schedule[1].duration,2);assert.equal(schedule[2].duration,1);
+assert.equal(returnedSteps[1].startedAt,null);
+assert.equal(mapWorkflowSteps(review,w,[...p,submitted,secondRound])[1].startedAt,t(secondRound.endTime));
+const closedSteps=mapWorkflowSteps({...approver,status:'CLOSED',finishedAt:'2026-12-05T10:00:00+03:00'},w,[...p,submitted]);
+assert.equal(closedSteps[2].completedAt,t('2026-12-05T10:00:00+03:00'));
+assert.equal(D.workingDays(closedSteps[2].startedAt,closedSteps[2].completedAt),0.75,'Actual approver time excludes Friday');
+console.log('PASS per-step benchmarks and actual interval boundaries.');

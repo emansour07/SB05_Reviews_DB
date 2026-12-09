@@ -85,9 +85,10 @@ export function mapWorkflowSteps(r,w,progress){
  return w.steps.map((s,index)=>{
   const events=returned?[]:(progress||[]).filter(p=>p.stepId===s.id&&p.status==='SUBMITTED'&&Number.isFinite(epoch(p.endTime))&&(roundStart===null||epoch(p.endTime)>=roundStart));
   const completedAt=globalThis.DateRules.latest(events.map(p=>p.endTime));
+  const prior=w.steps[index-1],startedAt=returned||!prior?null:globalThis.DateRules.latest((progress||[]).filter(p=>p.stepId===prior.id&&p.status==='SUBMITTED'&&(roundStart===null||epoch(p.endTime)>=roundStart)).map(p=>p.endTime));
   let state='unavailable';
   if(current>=0){if(index<current)state='completed';else if(index===current)state=r.status==='OPEN'?'current':r.status==='CLOSED'?'completed':'unavailable';else state=r.status==='OPEN'?'waiting':r.status==='CLOSED'?'not-reached':'unavailable';}
-  return {name:txt(s.name)||txt(s.type),type:s.type,state,completedAt:state==='completed'?completedAt:null,duration:Number.isInteger(s.duration)?s.duration:null};
+  return {name:txt(s.name)||txt(s.type),type:s.type,state,startedAt:['completed','current'].includes(state)?startedAt:null,completedAt:state==='completed'?(completedAt??(index===current?epoch(r.finishedAt):null)):null,duration:Number.isInteger(s.duration)?s.duration:null};
  });
 }
 // Progress records have no unique ID and repeated participant entries are valid.
